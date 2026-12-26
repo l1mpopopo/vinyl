@@ -1,9 +1,10 @@
-const DISCOGS_SEARCH_URL = "https://api.discogs.com/database/search";
-const USER_AGENT = "VinylDiary/0.1 +http://localhost";
-const RATE_LIMIT = 60;
-const RATE_WINDOW_MS = 60_000;
+import {
+  allowDiscogsRequest,
+  discogsHeaders,
+  keysAreSet,
+} from "@/lib/discogs";
 
-const requestTimes: number[] = [];
+const DISCOGS_SEARCH_URL = "https://api.discogs.com/database/search";
 
 type SearchResult = {
   id: number;
@@ -12,24 +13,6 @@ type SearchResult = {
   year: string | null;
   discogsUrl: string | null;
 };
-
-function keysAreSet() {
-  const key = process.env.DISCOGS_CONSUMER_KEY?.trim() ?? "";
-  const secret = process.env.DISCOGS_CONSUMER_SECRET?.trim() ?? "";
-  return key.length > 0 && secret.length > 0;
-}
-
-function allowRequest() {
-  const now = Date.now();
-  while (requestTimes.length > 0 && now - requestTimes[0] >= RATE_WINDOW_MS) {
-    requestTimes.shift();
-  }
-  if (requestTimes.length >= RATE_LIMIT) {
-    return false;
-  }
-  requestTimes.push(now);
-  return true;
-}
 
 function splitTitle(rawTitle: string) {
   const separator = " - ";
@@ -98,7 +81,7 @@ export async function GET(request: Request) {
     );
   }
 
-  if (!allowRequest()) {
+  if (!allowDiscogsRequest()) {
     return Response.json(
       {
         configured: true,
@@ -109,8 +92,6 @@ export async function GET(request: Request) {
     );
   }
 
-  const key = process.env.DISCOGS_CONSUMER_KEY!.trim();
-  const secret = process.env.DISCOGS_CONSUMER_SECRET!.trim();
   const discogsUrl = new URL(DISCOGS_SEARCH_URL);
   discogsUrl.searchParams.set("q", query);
   discogsUrl.searchParams.set("type", "release");
@@ -118,10 +99,7 @@ export async function GET(request: Request) {
   let discogsResponse: Response;
   try {
     discogsResponse = await fetch(discogsUrl, {
-      headers: {
-        "User-Agent": USER_AGENT,
-        Authorization: `Discogs key=${key}, secret=${secret}`,
-      },
+      headers: discogsHeaders(),
       cache: "no-store",
     });
   } catch {

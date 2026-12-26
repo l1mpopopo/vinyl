@@ -1,6 +1,7 @@
 "use client";
 
 import { FormEvent, useState } from "react";
+import ReleaseCard, { type ReleaseCardData } from "./release-card";
 
 type SearchResult = {
   id: number;
@@ -16,6 +17,12 @@ type SearchResponse = {
   results: SearchResult[];
 };
 
+type ReleaseResponse = {
+  configured: boolean;
+  message?: string;
+  release: ReleaseCardData | null;
+};
+
 export default function SearchPanel({ keysConfigured }: { keysConfigured: boolean }) {
   const [query, setQuery] = useState("");
   const [results, setResults] = useState<SearchResult[]>([]);
@@ -23,12 +30,15 @@ export default function SearchPanel({ keysConfigured }: { keysConfigured: boolea
     keysConfigured ? "" : "Ключ Discogs ещё не задан.",
   );
   const [pending, setPending] = useState(false);
+  const [release, setRelease] = useState<ReleaseCardData | null>(null);
+  const [releasePending, setReleasePending] = useState(false);
 
   async function onSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const formQuery = String(new FormData(event.currentTarget).get("q") ?? "");
     const trimmed = (formQuery || query).trim();
     setQuery(trimmed);
+    setRelease(null);
     if (!trimmed) {
       setResults([]);
       setMessage("Введите название или исполнителя.");
@@ -57,6 +67,28 @@ export default function SearchPanel({ keysConfigured }: { keysConfigured: boolea
       setMessage("Не удалось выполнить поиск.");
     } finally {
       setPending(false);
+    }
+  }
+
+  async function openRelease(releaseId: number) {
+    setReleasePending(true);
+    setMessage("");
+    try {
+      const response = await fetch(`/api/releases/${releaseId}`);
+      const data = (await response.json()) as ReleaseResponse;
+      if (!data.configured) {
+        setMessage(data.message || "Ключ Discogs ещё не задан.");
+        return;
+      }
+      if (!response.ok || !data.release) {
+        setMessage(data.message || "Не удалось открыть издание.");
+        return;
+      }
+      setRelease(data.release);
+    } catch {
+      setMessage("Не удалось открыть издание.");
+    } finally {
+      setReleasePending(false);
     }
   }
 
@@ -95,22 +127,36 @@ export default function SearchPanel({ keysConfigured }: { keysConfigured: boolea
         <p className="mt-4 text-base leading-7 text-zinc-700 dark:text-zinc-300">{message}</p>
       ) : null}
 
-      {results.length > 0 ? (
+      {releasePending ? (
+        <p className="mt-4 text-base leading-7 text-zinc-700 dark:text-zinc-300">
+          Открываем издание…
+        </p>
+      ) : null}
+
+      {release ? (
+        <ReleaseCard release={release} onBack={() => setRelease(null)} />
+      ) : results.length > 0 ? (
         <ul className="mt-6 flex w-full flex-col gap-4">
           {results.map((result) => (
             <li
               key={result.id}
               className="w-full border-b border-zinc-200 pb-4 last:border-b-0 dark:border-zinc-800"
             >
-              <p className="text-lg font-medium leading-7 break-words">{result.title}</p>
-              {result.artist ? (
-                <p className="mt-1 text-base leading-7 break-words text-zinc-700 dark:text-zinc-300">
-                  {result.artist}
-                </p>
-              ) : null}
-              {result.year ? (
-                <p className="text-base leading-7 text-zinc-600 dark:text-zinc-400">{result.year}</p>
-              ) : null}
+              <button
+                type="button"
+                onClick={() => openRelease(result.id)}
+                className="w-full text-left"
+              >
+                <p className="text-lg font-medium leading-7 break-words">{result.title}</p>
+                {result.artist ? (
+                  <p className="mt-1 text-base leading-7 break-words text-zinc-700 dark:text-zinc-300">
+                    {result.artist}
+                  </p>
+                ) : null}
+                {result.year ? (
+                  <p className="text-base leading-7 text-zinc-600 dark:text-zinc-400">{result.year}</p>
+                ) : null}
+              </button>
               {result.discogsUrl ? (
                 <p className="mt-2 text-base leading-7">
                   <a
@@ -139,17 +185,23 @@ export default function SearchPanel({ keysConfigured }: { keysConfigured: boolea
         </ul>
       ) : null}
 
-      <p className="mt-8 text-sm leading-6 text-zinc-600 dark:text-zinc-400">
-        Это приложение не связано с Discogs, не спонсируется и не одобрено Discogs.{" "}
-        <a
-          href="https://www.discogs.com/"
-          className="underline underline-offset-2"
-          target="_blank"
-          rel="noopener"
-        >
-          Data provided by Discogs.
-        </a>
-      </p>
+      {!release ? (
+        <p className="mt-8 text-sm leading-6 text-zinc-600 dark:text-zinc-400">
+          Это приложение не связано с Discogs, не спонсируется и не одобрено Discogs.{" "}
+          <a
+            href="https://www.discogs.com/"
+            className="underline underline-offset-2"
+            target="_blank"
+            rel="noopener"
+          >
+            Data provided by Discogs.
+          </a>
+        </p>
+      ) : (
+        <p className="mt-8 text-sm leading-6 text-zinc-600 dark:text-zinc-400">
+          Это приложение не связано с Discogs, не спонсируется и не одобрено Discogs.
+        </p>
+      )}
     </section>
   );
 }
