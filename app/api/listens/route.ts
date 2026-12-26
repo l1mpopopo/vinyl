@@ -1,4 +1,13 @@
-import { parseListenInput, saveListen } from "@/lib/listens";
+import { newestFirst, parseListenInput, readListens, saveListen } from "@/lib/listens";
+
+export async function GET() {
+  try {
+    const entries = newestFirst(await readListens());
+    return Response.json({ entries });
+  } catch {
+    return Response.json({ message: "Не удалось прочитать дневник." }, { status: 500 });
+  }
+}
 
 export async function POST(request: Request) {
   let body: unknown;

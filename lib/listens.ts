@@ -28,6 +28,18 @@ function isListenEntry(value: unknown): value is ListenEntry {
   );
 }
 
+export function newestFirst(entries: ListenEntry[]) {
+  return entries
+    .map((entry, index) => ({ entry, index }))
+    .sort((a, b) => {
+      if (a.entry.date !== b.entry.date) {
+        return a.entry.date < b.entry.date ? 1 : -1;
+      }
+      return b.index - a.index;
+    })
+    .map(({ entry }) => entry);
+}
+
 export async function readListens(): Promise<ListenEntry[]> {
   try {
     const raw = await readFile(DATA_FILE, "utf8");

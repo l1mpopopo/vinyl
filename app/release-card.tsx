@@ -46,9 +46,11 @@ function Detail({ label, value }: { label: string; value: string | null }) {
 export default function ReleaseCard({
   release,
   onBack,
+  onSaved,
 }: {
   release: ReleaseCardData;
   onBack: () => void;
+  onSaved?: () => void;
 }) {
   const discogsUrl = release.discogsUrl ?? "https://www.discogs.com/";
   const [date, setDate] = useState(todayIsoDate);
@@ -117,6 +119,7 @@ export default function ReleaseCard({
       }
       setSaved(data.entry);
       setFormMessage("Запись сохранена.");
+      onSaved?.();
     } catch {
       setFormMessage("Не удалось сохранить запись.");
     } finally {

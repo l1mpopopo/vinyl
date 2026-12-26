@@ -23,6 +23,15 @@ type ReleaseResponse = {
   release: ReleaseCardData | null;
 };
 
+type ListenEntry = {
+  releaseId: number;
+  title: string;
+  artist: string;
+  date: string;
+  rating: number;
+  note: string;
+};
+
 export default function SearchPanel({
   keysConfigured,
   initialReleaseId,
@@ -38,6 +47,8 @@ export default function SearchPanel({
   const [pending, setPending] = useState(false);
   const [release, setRelease] = useState<ReleaseCardData | null>(null);
   const [releasePending, setReleasePending] = useState(Boolean(initialReleaseId));
+  const [listens, setListens] = useState<ListenEntry[]>([]);
+  const [listensLoaded, setListensLoaded] = useState(false);
 
   async function onSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -107,6 +118,43 @@ export default function SearchPanel({
     url.searchParams.delete("release");
     window.history.replaceState(null, "", url);
   }
+
+  async function loadListens() {
+    try {
+      const response = await fetch("/api/listens");
+      const data = (await response.json()) as { entries?: ListenEntry[] };
+      setListens(Array.isArray(data.entries) ? data.entries : []);
+    } catch {
+      setListens([]);
+    } finally {
+      setListensLoaded(true);
+    }
+  }
+
+  useEffect(() => {
+    let cancelled = false;
+    async function loadInitialListens() {
+      try {
+        const response = await fetch("/api/listens");
+        const data = (await response.json()) as { entries?: ListenEntry[] };
+        if (!cancelled) {
+          setListens(Array.isArray(data.entries) ? data.entries : []);
+        }
+      } catch {
+        if (!cancelled) {
+          setListens([]);
+        }
+      } finally {
+        if (!cancelled) {
+          setListensLoaded(true);
+        }
+      }
+    }
+    void loadInitialListens();
+    return () => {
+      cancelled = true;
+    };
+  }, []);
 
   useEffect(() => {
     if (!initialReleaseId) {
@@ -187,7 +235,7 @@ export default function SearchPanel({
       ) : null}
 
       {release ? (
-        <ReleaseCard release={release} onBack={closeRelease} />
+        <ReleaseCard release={release} onBack={closeRelease} onSaved={() => void loadListens()} />
       ) : results.length > 0 ? (
         <ul className="mt-6 flex w-full flex-col gap-4">
           {results.map((result) => (
@@ -236,6 +284,45 @@ export default function SearchPanel({
             </li>
           ))}
         </ul>
+      ) : null}
+
+      {!release && listensLoaded ? (
+        <section className="mt-10 w-full">
+          <h2 className="text-xl font-semibold">Дневник</h2>
+          {listens.length === 0 ? (
+            <p className="mt-3 text-base leading-7 text-zinc-700 dark:text-zinc-300">
+              Пока нет сохранённых прослушиваний.
+            </p>
+          ) : (
+            <ul className="mt-4 flex w-full flex-col gap-4">
+              {listens.map((entry) => (
+                <li
+                  key={`${entry.releaseId}-${entry.date}-${entry.rating}`}
+                  className="w-full border-b border-zinc-200 pb-4 last:border-b-0 dark:border-zinc-800"
+                >
+                  <button
+                    type="button"
+                    onClick={() => openRelease(entry.releaseId)}
+                    className="w-full text-left"
+                  >
+                    <p className="text-lg font-medium leading-7 break-words">{entry.title}</p>
+                    {entry.artist ? (
+                      <p className="mt-1 text-base leading-7 break-words text-zinc-700 dark:text-zinc-300">
+                        {entry.artist}
+                      </p>
+                    ) : null}
+                    <p className="text-base leading-7 text-zinc-600 dark:text-zinc-400">
+                      {entry.date}, оценка {entry.rating}
+                    </p>
+                    {entry.note ? (
+                      <p className="mt-1 text-base leading-7 break-words">{entry.note}</p>
+                    ) : null}
+                  </button>
+                </li>
+              ))}
+            </ul>
+          )}
+        </section>
       ) : null}
 
       {!release ? (
