@@ -1,0 +1,153 @@
+"use client";
+
+import { FormEvent, useState } from "react";
+
+type SearchResult = {
+  id: number;
+  title: string;
+  artist: string | null;
+  year: string | null;
+  discogsUrl: string | null;
+};
+
+type SearchResponse = {
+  configured: boolean;
+  message?: string;
+  results: SearchResult[];
+};
+
+export default function SearchPanel({ keysConfigured }: { keysConfigured: boolean }) {
+  const [query, setQuery] = useState("");
+  const [results, setResults] = useState<SearchResult[]>([]);
+  const [message, setMessage] = useState(
+    keysConfigured ? "" : "Ключ Discogs ещё не задан.",
+  );
+  const [pending, setPending] = useState(false);
+
+  async function onSubmit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const trimmed = query.trim();
+    if (!trimmed) {
+      setResults([]);
+      setMessage("Введите название или исполнителя.");
+      return;
+    }
+
+    setPending(true);
+    setMessage("");
+    try {
+      const response = await fetch(`/api/search?q=${encodeURIComponent(trimmed)}`);
+      const data = (await response.json()) as SearchResponse;
+      setResults(Array.isArray(data.results) ? data.results : []);
+      if (!data.configured) {
+        setMessage(data.message || "Ключ Discogs ещё не задан.");
+        return;
+      }
+      if (!response.ok) {
+        setMessage(data.message || "Поиск не удался.");
+        return;
+      }
+      if ((data.results ?? []).length === 0) {
+        setMessage("Ничего не найдено.");
+      }
+    } catch {
+      setResults([]);
+      setMessage("Не удалось выполнить поиск.");
+    } finally {
+      setPending(false);
+    }
+  }
+
+  return (
+    <section className="mt-8 w-full">
+      {!keysConfigured ? (
+        <p className="mb-4 text-base leading-7 text-zinc-700 dark:text-zinc-300">
+          Ключ Discogs ещё не задан.
+        </p>
+      ) : null}
+
+      <form onSubmit={onSubmit} className="flex w-full flex-col gap-3 sm:flex-row">
+        <label className="sr-only" htmlFor="vinyl-search">
+          Поиск пластинки
+        </label>
+        <input
+          id="vinyl-search"
+          name="q"
+          type="search"
+          value={query}
+          onChange={(event) => setQuery(event.target.value)}
+          placeholder="Название или исполнитель"
+          autoComplete="off"
+          className="min-h-12 w-full rounded-lg border border-zinc-300 bg-white px-4 text-base text-zinc-900 outline-none focus:border-zinc-500 dark:border-zinc-700 dark:bg-zinc-950 dark:text-zinc-50"
+        />
+        <button
+          type="submit"
+          disabled={pending}
+          className="min-h-12 shrink-0 rounded-lg bg-zinc-900 px-5 text-base font-medium text-white disabled:opacity-60 dark:bg-zinc-100 dark:text-zinc-900"
+        >
+          {pending ? "Ищем…" : "Найти"}
+        </button>
+      </form>
+
+      {message && keysConfigured ? (
+        <p className="mt-4 text-base leading-7 text-zinc-700 dark:text-zinc-300">{message}</p>
+      ) : null}
+
+      {results.length > 0 ? (
+        <ul className="mt-6 flex w-full flex-col gap-4">
+          {results.map((result) => (
+            <li
+              key={result.id}
+              className="w-full border-b border-zinc-200 pb-4 last:border-b-0 dark:border-zinc-800"
+            >
+              <p className="text-lg font-medium leading-7 break-words">{result.title}</p>
+              {result.artist ? (
+                <p className="mt-1 text-base leading-7 break-words text-zinc-700 dark:text-zinc-300">
+                  {result.artist}
+                </p>
+              ) : null}
+              {result.year ? (
+                <p className="text-base leading-7 text-zinc-600 dark:text-zinc-400">{result.year}</p>
+              ) : null}
+              {result.discogsUrl ? (
+                <p className="mt-2 text-base leading-7">
+                  <a
+                    href={result.discogsUrl}
+                    className="underline underline-offset-2"
+                    target="_blank"
+                    rel="noopener"
+                  >
+                    Data provided by Discogs.
+                  </a>
+                </p>
+              ) : (
+                <p className="mt-2 text-base leading-7">
+                  <a
+                    href="https://www.discogs.com/"
+                    className="underline underline-offset-2"
+                    target="_blank"
+                    rel="noopener"
+                  >
+                    Data provided by Discogs.
+                  </a>
+                </p>
+              )}
+            </li>
+          ))}
+        </ul>
+      ) : null}
+
+      <p className="mt-8 text-sm leading-6 text-zinc-600 dark:text-zinc-400">
+        Это приложение не связано с Discogs, не спонсируется и не одобрено Discogs.{" "}
+        <a
+          href="https://www.discogs.com/"
+          className="underline underline-offset-2"
+          target="_blank"
+          rel="noopener"
+        >
+          Data provided by Discogs.
+        </a>
+      </p>
+    </section>
+  );
+}
