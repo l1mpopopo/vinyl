@@ -1,6 +1,9 @@
 "use client";
 
 import { FormEvent, useEffect, useState } from "react";
+import type { Session, SupabaseClient } from "@supabase/supabase-js";
+import { findCloudListen, saveCloudListen } from "@/lib/cloud-listens";
+import { parseListenInput } from "@/lib/listen-entry";
 
 type ReleaseCardData = {
   id: number;
@@ -47,10 +50,14 @@ export default function ReleaseCard({
   release,
   onBack,
   onSaved,
+  session,
+  supabase,
 }: {
   release: ReleaseCardData;
   onBack: () => void;
   onSaved?: () => void;
+  session: Session | null;
+  supabase: SupabaseClient | null;
 }) {
   const discogsUrl = release.discogsUrl ?? "https://www.discogs.com/";
   const [date, setDate] = useState(todayIsoDate);
@@ -64,8 +71,12 @@ export default function ReleaseCard({
     let cancelled = false;
     async function loadSaved() {
       try {
-        const response = await fetch(`/api/listens/${release.id}`);
-        const data = (await response.json()) as { entry?: ListenEntry | null };
+        const data =
+          session && supabase
+            ? { entry: await findCloudListen(supabase, release.id) }
+            : ((await (await fetch(`/api/listens/${release.id}`)).json()) as {
+                entry?: ListenEntry | null;
+              });
         if (cancelled || !data.entry) {
           return;
         }
@@ -83,7 +94,7 @@ export default function ReleaseCard({
     return () => {
       cancelled = true;
     };
-  }, [release.id]);
+  }, [release.id, session, supabase]);
 
   async function onListen(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -100,20 +111,36 @@ export default function ReleaseCard({
     setSaving(true);
     setFormMessage("");
     try {
-      const response = await fetch("/api/listens", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          releaseId: release.id,
-          title: release.title ?? "",
-          artist: release.artist ?? "",
-          date,
-          rating: ratingNumber,
-          note,
-        }),
-      });
-      const data = (await response.json()) as { entry?: ListenEntry; message?: string };
-      if (!response.ok || !data.entry) {
+      const payload = {
+        releaseId: release.id,
+        title: release.title ?? "",
+        artist: release.artist ?? "",
+        date,
+        rating: ratingNumber,
+        note,
+      };
+      let data: { entry?: ListenEntry; message?: string };
+      if (session?.user && supabase) {
+        const parsed = parseListenInput(payload);
+        if (!parsed.ok) {
+          setFormMessage(parsed.message);
+          return;
+        }
+        const entry = await saveCloudListen(supabase, session.user.id, parsed.entry);
+        data = { entry };
+      } else {
+        const response = await fetch("/api/listens", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(payload),
+        });
+        data = (await response.json()) as { entry?: ListenEntry; message?: string };
+        if (!response.ok || !data.entry) {
+          setFormMessage(data.message || "Не удалось сохранить запись.");
+          return;
+        }
+      }
+      if (!data.entry) {
         setFormMessage(data.message || "Не удалось сохранить запись.");
         return;
       }

@@ -1,4 +1,5 @@
 import { Suspense } from "react";
+import { supabaseConfigured } from "@/lib/supabase";
 import SearchPanel from "./search-panel";
 
 async function DiarySearch({
@@ -15,7 +16,13 @@ async function DiarySearch({
   const initialReleaseId =
     releaseParam && /^[1-9]\d*$/.test(releaseParam) ? Number(releaseParam) : null;
 
-  return <SearchPanel keysConfigured={keysConfigured} initialReleaseId={initialReleaseId} />;
+  return (
+    <SearchPanel
+      keysConfigured={keysConfigured}
+      initialReleaseId={initialReleaseId}
+      supabaseConfigured={supabaseConfigured()}
+    />
+  );
 }
 
 export default function Home({

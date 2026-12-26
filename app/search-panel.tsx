@@ -1,6 +1,9 @@
 "use client";
 
-import { FormEvent, useEffect, useState } from "react";
+import { FormEvent, useCallback, useEffect, useState } from "react";
+import type { Session, SupabaseClient } from "@supabase/supabase-js";
+import { readCloudListens } from "@/lib/cloud-listens";
+import AuthPanel from "./auth-panel";
 import ReleaseCard, { type ReleaseCardData } from "./release-card";
 
 type SearchResult = {
@@ -35,9 +38,11 @@ type ListenEntry = {
 export default function SearchPanel({
   keysConfigured,
   initialReleaseId,
+  supabaseConfigured,
 }: {
   keysConfigured: boolean;
   initialReleaseId: number | null;
+  supabaseConfigured: boolean;
 }) {
   const [query, setQuery] = useState("");
   const [results, setResults] = useState<SearchResult[]>([]);
@@ -49,6 +54,16 @@ export default function SearchPanel({
   const [releasePending, setReleasePending] = useState(Boolean(initialReleaseId));
   const [listens, setListens] = useState<ListenEntry[]>([]);
   const [listensLoaded, setListensLoaded] = useState(false);
+  const [session, setSession] = useState<Session | null>(null);
+  const [supabase, setSupabase] = useState<SupabaseClient | null>(null);
+
+  const handleSessionChange = useCallback(
+    (nextSession: Session | null, client: SupabaseClient | null) => {
+      setSession(nextSession);
+      setSupabase(client);
+    },
+    [],
+  );
 
   async function onSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -121,9 +136,13 @@ export default function SearchPanel({
 
   async function loadListens() {
     try {
-      const response = await fetch("/api/listens");
-      const data = (await response.json()) as { entries?: ListenEntry[] };
-      setListens(Array.isArray(data.entries) ? data.entries : []);
+      if (session && supabase) {
+        setListens(await readCloudListens(supabase));
+      } else {
+        const response = await fetch("/api/listens");
+        const data = (await response.json()) as { entries?: ListenEntry[] };
+        setListens(Array.isArray(data.entries) ? data.entries : []);
+      }
     } catch {
       setListens([]);
     } finally {
@@ -135,10 +154,17 @@ export default function SearchPanel({
     let cancelled = false;
     async function loadInitialListens() {
       try {
-        const response = await fetch("/api/listens");
-        const data = (await response.json()) as { entries?: ListenEntry[] };
-        if (!cancelled) {
-          setListens(Array.isArray(data.entries) ? data.entries : []);
+        if (session && supabase) {
+          const entries = await readCloudListens(supabase);
+          if (!cancelled) {
+            setListens(entries);
+          }
+        } else {
+          const response = await fetch("/api/listens");
+          const data = (await response.json()) as { entries?: ListenEntry[] };
+          if (!cancelled) {
+            setListens(Array.isArray(data.entries) ? data.entries : []);
+          }
         }
       } catch {
         if (!cancelled) {
@@ -154,7 +180,7 @@ export default function SearchPanel({
     return () => {
       cancelled = true;
     };
-  }, []);
+  }, [session, supabase]);
 
   useEffect(() => {
     if (!initialReleaseId) {
@@ -195,8 +221,10 @@ export default function SearchPanel({
 
   return (
     <section className="mt-8 w-full">
+      <AuthPanel configured={supabaseConfigured} onSessionChange={handleSessionChange} />
+
       {!keysConfigured ? (
-        <p className="mb-4 text-base leading-7 text-zinc-700 dark:text-zinc-300">
+        <p className="mb-4 mt-4 text-base leading-7 text-zinc-700 dark:text-zinc-300">
           Ключ Discogs ещё не задан.
         </p>
       ) : null}
@@ -235,7 +263,13 @@ export default function SearchPanel({
       ) : null}
 
       {release ? (
-        <ReleaseCard release={release} onBack={closeRelease} onSaved={() => void loadListens()} />
+        <ReleaseCard
+          release={release}
+          onBack={closeRelease}
+          onSaved={() => void loadListens()}
+          session={session}
+          supabase={supabase}
+        />
       ) : results.length > 0 ? (
         <ul className="mt-6 flex w-full flex-col gap-4">
           {results.map((result) => (
