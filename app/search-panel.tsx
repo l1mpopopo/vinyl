@@ -1,6 +1,6 @@
 "use client";
 
-import { FormEvent, useState } from "react";
+import { FormEvent, useEffect, useState } from "react";
 import ReleaseCard, { type ReleaseCardData } from "./release-card";
 
 type SearchResult = {
@@ -23,7 +23,13 @@ type ReleaseResponse = {
   release: ReleaseCardData | null;
 };
 
-export default function SearchPanel({ keysConfigured }: { keysConfigured: boolean }) {
+export default function SearchPanel({
+  keysConfigured,
+  initialReleaseId,
+}: {
+  keysConfigured: boolean;
+  initialReleaseId: number | null;
+}) {
   const [query, setQuery] = useState("");
   const [results, setResults] = useState<SearchResult[]>([]);
   const [message, setMessage] = useState(
@@ -31,7 +37,7 @@ export default function SearchPanel({ keysConfigured }: { keysConfigured: boolea
   );
   const [pending, setPending] = useState(false);
   const [release, setRelease] = useState<ReleaseCardData | null>(null);
-  const [releasePending, setReleasePending] = useState(false);
+  const [releasePending, setReleasePending] = useState(Boolean(initialReleaseId));
 
   async function onSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -85,12 +91,59 @@ export default function SearchPanel({ keysConfigured }: { keysConfigured: boolea
         return;
       }
       setRelease(data.release);
+      const url = new URL(window.location.href);
+      url.searchParams.set("release", String(releaseId));
+      window.history.replaceState(null, "", url);
     } catch {
       setMessage("Не удалось открыть издание.");
     } finally {
       setReleasePending(false);
     }
   }
+
+  function closeRelease() {
+    setRelease(null);
+    const url = new URL(window.location.href);
+    url.searchParams.delete("release");
+    window.history.replaceState(null, "", url);
+  }
+
+  useEffect(() => {
+    if (!initialReleaseId) {
+      return;
+    }
+    let cancelled = false;
+    async function loadInitialRelease() {
+      try {
+        const response = await fetch(`/api/releases/${initialReleaseId}`);
+        const data = (await response.json()) as ReleaseResponse;
+        if (cancelled) {
+          return;
+        }
+        if (!data.configured) {
+          setMessage(data.message || "Ключ Discogs ещё не задан.");
+          return;
+        }
+        if (!response.ok || !data.release) {
+          setMessage(data.message || "Не удалось открыть издание.");
+          return;
+        }
+        setRelease(data.release);
+      } catch {
+        if (!cancelled) {
+          setMessage("Не удалось открыть издание.");
+        }
+      } finally {
+        if (!cancelled) {
+          setReleasePending(false);
+        }
+      }
+    }
+    void loadInitialRelease();
+    return () => {
+      cancelled = true;
+    };
+  }, [initialReleaseId]);
 
   return (
     <section className="mt-8 w-full">
@@ -134,7 +187,7 @@ export default function SearchPanel({ keysConfigured }: { keysConfigured: boolea
       ) : null}
 
       {release ? (
-        <ReleaseCard release={release} onBack={() => setRelease(null)} />
+        <ReleaseCard release={release} onBack={closeRelease} />
       ) : results.length > 0 ? (
         <ul className="mt-6 flex w-full flex-col gap-4">
           {results.map((result) => (

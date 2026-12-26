@@ -1,3 +1,7 @@
+"use client";
+
+import { FormEvent, useEffect, useState } from "react";
+
 type ReleaseCardData = {
   id: number;
   title: string | null;
@@ -10,6 +14,22 @@ type ReleaseCardData = {
   coverUrl: string | null;
   discogsUrl: string | null;
 };
+
+type ListenEntry = {
+  releaseId: number;
+  title: string;
+  artist: string;
+  date: string;
+  rating: number;
+  note: string;
+};
+
+function todayIsoDate() {
+  const now = new Date();
+  const month = String(now.getMonth() + 1).padStart(2, "0");
+  const day = String(now.getDate()).padStart(2, "0");
+  return `${now.getFullYear()}-${month}-${day}`;
+}
 
 function Detail({ label, value }: { label: string; value: string | null }) {
   if (!value) {
@@ -31,6 +51,78 @@ export default function ReleaseCard({
   onBack: () => void;
 }) {
   const discogsUrl = release.discogsUrl ?? "https://www.discogs.com/";
+  const [date, setDate] = useState(todayIsoDate);
+  const [rating, setRating] = useState("8");
+  const [note, setNote] = useState("");
+  const [saved, setSaved] = useState<ListenEntry | null>(null);
+  const [formMessage, setFormMessage] = useState("");
+  const [saving, setSaving] = useState(false);
+
+  useEffect(() => {
+    let cancelled = false;
+    async function loadSaved() {
+      try {
+        const response = await fetch(`/api/listens/${release.id}`);
+        const data = (await response.json()) as { entry?: ListenEntry | null };
+        if (cancelled || !data.entry) {
+          return;
+        }
+        setSaved(data.entry);
+        setDate(data.entry.date);
+        setRating(String(data.entry.rating));
+        setNote(data.entry.note);
+      } catch {
+        if (!cancelled) {
+          setFormMessage("Не удалось проверить, сохранена ли запись.");
+        }
+      }
+    }
+    loadSaved();
+    return () => {
+      cancelled = true;
+    };
+  }, [release.id]);
+
+  async function onListen(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const ratingNumber = Number(rating);
+    if (!Number.isInteger(ratingNumber) || ratingNumber < 1 || ratingNumber > 10) {
+      setFormMessage("Оценка должна быть целым числом от 1 до 10.");
+      return;
+    }
+    if (!date) {
+      setFormMessage("Укажите дату прослушивания.");
+      return;
+    }
+
+    setSaving(true);
+    setFormMessage("");
+    try {
+      const response = await fetch("/api/listens", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          releaseId: release.id,
+          title: release.title ?? "",
+          artist: release.artist ?? "",
+          date,
+          rating: ratingNumber,
+          note,
+        }),
+      });
+      const data = (await response.json()) as { entry?: ListenEntry; message?: string };
+      if (!response.ok || !data.entry) {
+        setFormMessage(data.message || "Не удалось сохранить запись.");
+        return;
+      }
+      setSaved(data.entry);
+      setFormMessage("Запись сохранена.");
+    } catch {
+      setFormMessage("Не удалось сохранить запись.");
+    } finally {
+      setSaving(false);
+    }
+  }
 
   return (
     <section className="mt-8 w-full">
@@ -74,6 +166,59 @@ export default function ReleaseCard({
           Data provided by Discogs.
         </a>
       </p>
+
+      <form onSubmit={onListen} className="mt-8 flex w-full flex-col gap-4">
+        <h3 className="text-xl font-semibold">Послушал</h3>
+        {saved ? (
+          <p className="text-base leading-7 text-zinc-700 dark:text-zinc-300">
+            Эта пластинка уже сохранена: {saved.date}, оценка {saved.rating}
+            {saved.note ? `, заметка: ${saved.note}` : ""}.
+          </p>
+        ) : null}
+        <label className="flex flex-col gap-2 text-base">
+          Дата
+          <input
+            type="date"
+            name="date"
+            value={date}
+            onChange={(event) => setDate(event.target.value)}
+            className="min-h-12 rounded-lg border border-zinc-300 bg-white px-4 text-base text-zinc-900 dark:border-zinc-700 dark:bg-zinc-950 dark:text-zinc-50"
+          />
+        </label>
+        <label className="flex flex-col gap-2 text-base">
+          Оценка от 1 до 10
+          <input
+            type="number"
+            name="rating"
+            min={1}
+            max={10}
+            step={1}
+            value={rating}
+            onChange={(event) => setRating(event.target.value)}
+            className="min-h-12 rounded-lg border border-zinc-300 bg-white px-4 text-base text-zinc-900 dark:border-zinc-700 dark:bg-zinc-950 dark:text-zinc-50"
+          />
+        </label>
+        <label className="flex flex-col gap-2 text-base">
+          Заметка
+          <textarea
+            name="note"
+            value={note}
+            onChange={(event) => setNote(event.target.value)}
+            rows={4}
+            className="rounded-lg border border-zinc-300 bg-white px-4 py-3 text-base text-zinc-900 dark:border-zinc-700 dark:bg-zinc-950 dark:text-zinc-50"
+          />
+        </label>
+        <button
+          type="submit"
+          disabled={saving}
+          className="min-h-12 rounded-lg bg-zinc-900 px-5 text-base font-medium text-white disabled:opacity-60 dark:bg-zinc-100 dark:text-zinc-900"
+        >
+          {saving ? "Сохраняем…" : "Послушал"}
+        </button>
+        {formMessage ? (
+          <p className="text-base leading-7 text-zinc-700 dark:text-zinc-300">{formMessage}</p>
+        ) : null}
+      </form>
     </section>
   );
 }
