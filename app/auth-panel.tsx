@@ -1,6 +1,6 @@
 "use client";
 
-import { FormEvent, useEffect, useState } from "react";
+import { FormEvent, useEffect, useRef, useState } from "react";
 import type { Session, SupabaseClient } from "@supabase/supabase-js";
 import { copyLocalListensToCloud } from "@/lib/cloud-listens";
 import type { ListenEntry } from "@/lib/listen-entry";
@@ -9,9 +9,11 @@ import { createBrowserSupabase } from "@/lib/supabase";
 export default function AuthPanel({
   configured,
   onSessionChange,
+  onCloudChange,
 }: {
   configured: boolean;
   onSessionChange: (session: Session | null, client: SupabaseClient | null) => void;
+  onCloudChange?: () => void;
 }) {
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
@@ -20,40 +22,67 @@ export default function AuthPanel({
     configured ? "" : "Облачные ключи не заданы.",
   );
   const [pending, setPending] = useState(false);
+  const onSessionChangeRef = useRef(onSessionChange);
+  const onCloudChangeRef = useRef(onCloudChange);
+
+  useEffect(() => {
+    onSessionChangeRef.current = onSessionChange;
+    onCloudChangeRef.current = onCloudChange;
+  }, [onCloudChange, onSessionChange]);
+
+  async function copyLocalAfterLogin(client: SupabaseClient, userId: string) {
+    const response = await fetch("/api/listens");
+    const payload = (await response.json()) as { entries?: ListenEntry[] };
+    const entries = payload.entries ?? [];
+    await copyLocalListensToCloud(client, userId, entries);
+    return entries.length;
+  }
 
   useEffect(() => {
     if (!configured) {
-      onSessionChange(null, null);
+      onSessionChangeRef.current(null, null);
       return;
     }
     const client = createBrowserSupabase();
     if (!client) {
-      onSessionChange(null, null);
+      onSessionChangeRef.current(null, null);
       return;
     }
+    const supabaseClient = client;
     let cancelled = false;
-    client.auth.getSession().then(({ data }) => {
+
+    async function applySession(nextSession: Session | null) {
       if (cancelled) {
         return;
       }
-      setSession(data.session);
-      onSessionChange(data.session, client);
-    });
-    const { data } = client.auth.onAuthStateChange((_event, nextSession) => {
       setSession(nextSession);
-      onSessionChange(nextSession, client);
+      onSessionChangeRef.current(nextSession, nextSession ? supabaseClient : null);
+      if (!nextSession?.user) {
+        return;
+      }
+      try {
+        await copyLocalAfterLogin(supabaseClient, nextSession.user.id);
+        if (!cancelled) {
+          onCloudChangeRef.current?.();
+        }
+      } catch {
+        if (!cancelled) {
+          setMessage("Не удалось скопировать локальные записи в облако.");
+        }
+      }
+    }
+
+    supabaseClient.auth.getSession().then(({ data }) => {
+      void applySession(data.session);
+    });
+    const { data } = supabaseClient.auth.onAuthStateChange((_event, nextSession) => {
+      void applySession(nextSession);
     });
     return () => {
       cancelled = true;
       data.subscription.unsubscribe();
     };
-  }, [configured, onSessionChange]);
-
-  async function copyLocalAfterLogin(client: SupabaseClient, userId: string) {
-    const response = await fetch("/api/listens");
-    const payload = (await response.json()) as { entries?: ListenEntry[] };
-    await copyLocalListensToCloud(client, userId, payload.entries ?? []);
-  }
+  }, [configured]);
 
   async function submit(mode: "login" | "signup", event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -79,8 +108,13 @@ export default function AuthPanel({
       }
       const nextSession = result.data.session;
       if (nextSession?.user) {
-        await copyLocalAfterLogin(client, nextSession.user.id);
-        setMessage("Вход выполнен. Локальные записи скопированы в облако.");
+        const copied = await copyLocalAfterLogin(client, nextSession.user.id);
+        onCloudChange?.();
+        setMessage(
+          copied > 0
+            ? "Вход выполнен. Локальные записи скопированы в облако."
+            : "Вход выполнен.",
+        );
       } else if (mode === "signup") {
         setMessage("Аккаунт создан. Если нужно, подтвердите почту и войдите.");
       }

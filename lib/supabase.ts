@@ -1,5 +1,7 @@
 import { createClient, type SupabaseClient } from "@supabase/supabase-js";
 
+let browserClient: SupabaseClient | null = null;
+
 export function supabaseConfigured() {
   const url = process.env.NEXT_PUBLIC_SUPABASE_URL?.trim() ?? "";
   const key = process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY?.trim() ?? "";
@@ -12,5 +14,8 @@ export function createBrowserSupabase(): SupabaseClient | null {
   if (!url || !key) {
     return null;
   }
-  return createClient(url, key);
+  if (!browserClient) {
+    browserClient = createClient(url, key);
+  }
+  return browserClient;
 }

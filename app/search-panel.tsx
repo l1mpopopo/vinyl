@@ -54,6 +54,7 @@ export default function SearchPanel({
   const [releasePending, setReleasePending] = useState(Boolean(initialReleaseId));
   const [listens, setListens] = useState<ListenEntry[]>([]);
   const [listensLoaded, setListensLoaded] = useState(false);
+  const [listensError, setListensError] = useState("");
   const [session, setSession] = useState<Session | null>(null);
   const [supabase, setSupabase] = useState<SupabaseClient | null>(null);
 
@@ -134,7 +135,7 @@ export default function SearchPanel({
     window.history.replaceState(null, "", url);
   }
 
-  async function loadListens() {
+  const loadListens = useCallback(async () => {
     try {
       if (session && supabase) {
         setListens(await readCloudListens(supabase));
@@ -143,12 +144,22 @@ export default function SearchPanel({
         const data = (await response.json()) as { entries?: ListenEntry[] };
         setListens(Array.isArray(data.entries) ? data.entries : []);
       }
+      setListensError("");
     } catch {
       setListens([]);
+      setListensError(
+        session && supabase
+          ? "Не удалось прочитать облачный дневник."
+          : "Не удалось прочитать дневник.",
+      );
     } finally {
       setListensLoaded(true);
     }
-  }
+  }, [session, supabase]);
+
+  const handleCloudChange = useCallback(() => {
+    void loadListens();
+  }, [loadListens]);
 
   useEffect(() => {
     let cancelled = false;
@@ -158,17 +169,24 @@ export default function SearchPanel({
           const entries = await readCloudListens(supabase);
           if (!cancelled) {
             setListens(entries);
+            setListensError("");
           }
         } else {
           const response = await fetch("/api/listens");
           const data = (await response.json()) as { entries?: ListenEntry[] };
           if (!cancelled) {
             setListens(Array.isArray(data.entries) ? data.entries : []);
+            setListensError("");
           }
         }
       } catch {
         if (!cancelled) {
           setListens([]);
+          setListensError(
+            session && supabase
+              ? "Не удалось прочитать облачный дневник."
+              : "Не удалось прочитать дневник.",
+          );
         }
       } finally {
         if (!cancelled) {
@@ -221,7 +239,11 @@ export default function SearchPanel({
 
   return (
     <section className="mt-8 w-full">
-      <AuthPanel configured={supabaseConfigured} onSessionChange={handleSessionChange} />
+      <AuthPanel
+        configured={supabaseConfigured}
+        onSessionChange={handleSessionChange}
+        onCloudChange={handleCloudChange}
+      />
 
       {!keysConfigured ? (
         <p className="mb-4 mt-4 text-base leading-7 text-zinc-700 dark:text-zinc-300">
@@ -323,7 +345,11 @@ export default function SearchPanel({
       {!release && listensLoaded ? (
         <section className="mt-10 w-full">
           <h2 className="text-xl font-semibold">Дневник</h2>
-          {listens.length === 0 ? (
+          {listensError ? (
+            <p className="mt-3 text-base leading-7 text-zinc-700 dark:text-zinc-300">
+              {listensError}
+            </p>
+          ) : listens.length === 0 ? (
             <p className="mt-3 text-base leading-7 text-zinc-700 dark:text-zinc-300">
               Пока нет сохранённых прослушиваний.
             </p>
