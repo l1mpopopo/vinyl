@@ -26,7 +26,9 @@ export default function SearchPanel({ keysConfigured }: { keysConfigured: boolea
 
   async function onSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    const trimmed = query.trim();
+    const formQuery = String(new FormData(event.currentTarget).get("q") ?? "");
+    const trimmed = (formQuery || query).trim();
+    setQuery(trimmed);
     if (!trimmed) {
       setResults([]);
       setMessage("Введите название или исполнителя.");
